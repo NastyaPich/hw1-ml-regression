@@ -1,7 +1,7 @@
 from pathlib import Path
 import pickle
 
-import matplotlib.pyplot as plt
+import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -106,16 +106,18 @@ with predict_tab:
 
 with eda_tab:
     st.subheader('Распределения в обучающей выборке')
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.5), layout='constrained')
-    for axis, field, label in zip(
-        axes, ['selling_price', 'year', 'km_driven'],
-        ['Цена продажи, ₹', 'Год выпуска', 'Пробег, км'],
-    ):
-        axis.hist(eda[field], bins=30, color='#347d88')
-        axis.set(xlabel=label, ylabel='Автомобили')
-        axis.ticklabel_format(style='plain', axis='x')
-    st.pyplot(fig)
-    plt.close(fig)
+    for container, (field, label) in zip(st.columns(3), [
+        ('selling_price', 'Цена продажи, ₹'),
+        ('year', 'Год выпуска'),
+        ('km_driven', 'Пробег, км'),
+    ]):
+        chart = alt.Chart(eda[[field]]).mark_bar(color='#347d88').encode(
+            x=alt.X(f'{field}:Q', bin=alt.Bin(maxbins=30), title=label),
+            y=alt.Y('count()', title='Автомобили'),
+            tooltip=[alt.Tooltip(f'{field}:Q', bin=True, title=label),
+                     alt.Tooltip('count()', title='Автомобили')],
+        ).properties(height=250)
+        container.altair_chart(chart, width='stretch')
 
     st.subheader('Цена и мощность двигателя')
     st.scatter_chart(eda, x='max_power', y='selling_price', color='transmission')
@@ -125,12 +127,15 @@ with weights_tab:
     coefficients = pd.Series(model.named_steps['model'].coef_, index=prepare.get_feature_names_out())
     count = st.slider('Количество признаков', 1, len(coefficients), min(15, len(coefficients)))
     selected = coefficients.loc[coefficients.abs().nlargest(count).index].sort_values()
-    fig, axis = plt.subplots(figsize=(9, max(3, count * 0.33)), layout='constrained')
-    axis.barh(selected.index, selected, color=np.where(selected >= 0, '#347d88', '#be6244'))
-    axis.axvline(0, color='#333333', linewidth=0.8)
-    axis.set_xlabel('Изменение прогноза, ₹')
-    st.pyplot(fig)
-    plt.close(fig)
+    weights = selected.rename_axis('feature').reset_index(name='weight')
+    chart = alt.Chart(weights).mark_bar().encode(
+        x=alt.X('weight:Q', title='Изменение прогноза, ₹'),
+        y=alt.Y('feature:N', sort=selected.index.tolist(), title=None),
+        color=alt.condition(alt.datum.weight >= 0, alt.value('#347d88'), alt.value('#be6244')),
+        tooltip=[alt.Tooltip('feature:N', title='Признак'),
+                 alt.Tooltip('weight:Q', title='Коэффициент, ₹', format=',.2f')],
+    ).properties(height=max(160, count * 26))
+    st.altair_chart(chart, width='stretch')
     st.caption(
         'Для числового признака коэффициент показывает изменение прогноза при сдвиге '
         'на одно стандартное отклонение. Для категории он показывает разницу относительно '
